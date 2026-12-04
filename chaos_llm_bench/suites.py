@@ -101,19 +101,21 @@ def build_unique_prompt(target_tokens: int, request_id: int, test_prefix_cache: 
         "\nUsing only the log records above, write a concise 120-word technical summary "
         "covering throughput trends, thermal headroom, and memory bandwidth behavior."
     )
-    # Approx 4 chars per token; each synthetic log line is ~16 tokens (~64 chars).
-    target_chars = max(target_tokens * 4 - len(header) - len(tail), 128)
+    # Natural English telemetry prose averages ~4.5 chars/token in modern BPE tokenizers.
+    target_chars = max(int(target_tokens * 4.2) - len(header) - len(tail), 128)
+    sentences = [
+        "Thermal telemetry remained stable while the scheduler distributed batch prefills across active compute streams without stalling memory controllers.",
+        "Kernel launch overhead stayed minimal during sustained decode steps because persistent ring buffers avoided repeated host synchronization barriers.",
+        "Paged attention blocks maintained high cache hit rates under mixed concurrency while keeping total device memory utilization within planned limits.",
+        "Power draw tracked memory bandwidth closely across sequential layers and returned to idle baseline shortly after stream completion.",
+    ]
     lines: list[str] = [header]
     acc = len(header)
     row = 0
     while acc < target_chars:
-        v0 = (row * 17 + (0 if test_prefix_cache else request_id * 31)) % 997
-        v1 = (row * 43 + 11) % 400 + 50
-        v2 = (row * 29 + 7) % 90 + 30
-        line = (
-            f"rec={row:05d} node=w{row % 16:02d} lat_ms={v0 / 10.0:5.1f} "
-            f"pwr_w={v1:3d} temp_c={v2:2d} bw_gbs={(row * 13) % 1800:4d}\n"
-        )
+        seed_val = (row * 17 + (0 if test_prefix_cache else request_id * 31)) % 997
+        base = sentences[row % len(sentences)]
+        line = f"Window {row} sample {seed_val}: {base}\n"
         lines.append(line)
         acc += len(line)
         row += 1
@@ -268,7 +270,7 @@ async def run_cold_start(
 
 MATH_CASES: list[tuple[str, str, str]] = [
     ("math_mul", "Compute 347 * 829. Output only the final integer.", "287663"),
-    ("math_mod", "What is (2^15 + 1337) mod 97? Output only the final integer.", "48"),
+    ("math_mod", "What is (2^15 + 1337) mod 97? Output only the final integer.", "58"),
     ("math_lcm", "What is the least common multiple of 42, 56, and 60? Output only the final integer.", "840"),
     ("math_seq", "Sum all integers from 1 to 200 inclusive. Output only the final integer.", "20100"),
     ("math_hex", "Convert hexadecimal 0x1B2A to decimal. Output only the final integer.", "6954"),
@@ -291,8 +293,8 @@ CODE_CASES: list[tuple[str, str, str]] = [
     (
         "code_merge",
         "Write a Python function `merge_intervals(iv)` merging overlapping [start, end] pairs and returning "
-        "sorted merged pairs. Return only a fenced ```python``` block.",
-        "assert merge_intervals([[1,3],[2,6],[8,10],[15,18]]) == [[1,6],[8,10],[15,18]]",
+        "a sorted list of [start, end] lists. Return only a fenced ```python``` block.",
+        "assert [list(x) for x in merge_intervals([[1,3],[2,6],[8,10],[15,18]])] == [[1,6],[8,10],[15,18]]",
     ),
     (
         "code_lru",
